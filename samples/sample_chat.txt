@@ -1,0 +1,38 @@
+# Format: YYYY-MM-DD HH:MM | author | message
+2026-12-12 09:02 | alice | morning! anyone else seeing the docker build fail on main?
+2026-12-12 09:03 | bob | yeah the docker build broke after the dependency update last night
+2026-12-12 09:04 | alice | the error says the base image can't install the python packages
+2026-12-12 09:05 | carol | I think the base image tag changed, we pinned python 3.11 but it pulled 3.13
+2026-12-12 09:06 | bob | lol classic
+2026-12-12 09:07 | alice | can we pin the base image to a specific digest?
+2026-12-12 09:08 | carol | yes, I'll open a PR to pin the docker image and fix the build
+2026-12-12 09:10 | dave | does this block the deploy to staging today?
+2026-12-12 09:11 | bob | the staging deploy uses the same docker image so yes, deploy is blocked
+2026-12-12 09:12 | dave | ok I'll tell the team the staging deploy slips to the afternoon
+2026-12-12 09:20 | carol | PR is up, the docker build passes with the pinned image
+2026-12-12 09:22 | alice | approved, nice fix. let's deploy staging after lunch
+2026-12-12 09:23 | bob | 👍
+2026-12-12 12:40 | erin | who's up for a hike this weekend? weather says saturday is sunny
+2026-12-12 12:41 | dave | I'm in! which trail are you thinking?
+2026-12-12 12:42 | erin | the ridge trail near the lake, about 12 km with a nice view at the top
+2026-12-12 12:43 | alice | the ridge trail is great but muddy after rain, bring good boots
+2026-12-12 12:44 | dave | I need to buy new hiking boots anyway lol
+2026-12-12 12:45 | erin | let's meet at the trail parking at 9 on saturday
+2026-12-12 12:46 | bob | can I bring my dog on the hike? he loves the lake
+2026-12-12 12:47 | erin | dogs are fine on the ridge trail, just keep him on a leash near the lake
+2026-12-12 12:48 | alice | I'll bring snacks and a thermos of coffee for the hike
+2026-12-12 12:49 | dave | saturday 9am at the trail parking, see you all there
+2026-12-12 12:50 | carol | can't make saturday sadly, have fun on the hike
+2026-12-12 15:10 | bob | staging deploy is running now with the pinned docker image
+2026-12-12 15:14 | bob | deploy finished, staging is healthy
+2026-12-12 15:15 | dave | great, thanks for unblocking the staging deploy
+2026-12-12 15:30 | carol | random question, has anyone tried the new pizza place on main street?
+2026-12-12 15:31 | erin | yes! the margherita pizza is amazing, the crust is so thin
+2026-12-12 15:32 | alice | their pizza oven is wood fired, you can taste it
+2026-12-12 15:33 | carol | we should do a team pizza lunch there next week
+2026-12-12 15:34 | dave | team pizza lunch on friday? I can book a table
+2026-12-12 15:35 | erin | friday works, book a table for six
+2026-12-12 15:36 | bob | I'm vegetarian, do they have good veggie pizza?
+2026-12-12 15:37 | erin | the mushroom pizza is vegetarian and really good
+2026-12-12 15:38 | dave | booked a table for friday lunch, pizza for six at 12:30
+2026-12-12 15:39 | alice | haha
