@@ -7,18 +7,20 @@ How the bot works inside, file by file. For installing and running it, see the
 
 1. [Overview](#overview)
 2. [What happens when someone runs a command](#what-happens-when-someone-runs-a-command)
-3. [summarizer.py: finding topics](#summarizerpy-finding-topics)
-4. [summarizer.py: formatting the reply](#summarizerpy-formatting-the-reply)
-5. [bot.py: the Discord side](#botpy-the-discord-side)
-6. [demo.py: running without Discord](#demopy-running-without-discord)
-7. [Tests and CI](#tests-and-ci)
-8. [Settings you can tune](#settings-you-can-tune)
-9. [Known limits](#known-limits)
-10. [How to make common changes](#how-to-make-common-changes)
+3. [text_cleaning.py: messages to words](#text_cleaningpy-messages-to-words)
+4. [summarizer.py: finding topics](#summarizerpy-finding-topics)
+5. [formatting.py: writing the reply](#formattingpy-writing-the-reply)
+6. [bot.py: the Discord side](#botpy-the-discord-side)
+7. [demo.py: running without Discord](#demopy-running-without-discord)
+8. [Tests and CI](#tests-and-ci)
+9. [Settings you can tune](#settings-you-can-tune)
+10. [Known limits](#known-limits)
+11. [How to make common changes](#how-to-make-common-changes)
 
 ## Overview
 
-The code has two halves that meet at one data type, `ChatMessage`:
+Messages flow through three modules that know nothing about Discord's API, so they can be
+tested and run offline:
 
 ```mermaid
 flowchart LR
@@ -26,15 +28,17 @@ flowchart LR
     F[Text file] --> E[demo.py]
     B -- list of ChatMessage --> S[summarizer.py]
     E -- list of ChatMessage --> S
-    S -- reply text --> B
-    S -- reply text --> E
+    S <-- words and stems --> T[text_cleaning.py]
+    S -- Summary --> R[formatting.py]
+    R --> O[Reply text]
 ```
 
-- [`summarizer.py`](../summarizer.py) finds topics and writes the reply text. It knows
-  nothing about Discord's API, so it can be tested and run offline.
+- [`text_cleaning.py`](../text_cleaning.py) turns a message into comparable words.
+- [`summarizer.py`](../summarizer.py) finds the topics.
+- [`formatting.py`](../formatting.py) turns the result into a safe Discord message.
 - [`bot.py`](../bot.py) handles commands, permissions and fetching messages. It contains no
   language processing.
-- [`demo.py`](../demo.py) feeds a text file to the summarizer.
+- [`demo.py`](../demo.py) runs the same steps on a text file.
 
 No AI model is involved. Topics come from word statistics, and every quote is a real message.
 
@@ -48,10 +52,39 @@ Example: `/summary hours:6`.
 4. It *defers* the reply, which shows "thinking…". Discord expects an answer within 3
    seconds, and reading history can take longer.
 5. `fetch_messages` reads the history and turns it into `ChatMessage` objects.
-6. `summarize` runs in a separate thread and returns a `Summary`.
+6. `summarize_in_background` runs `summarize` in a separate thread and returns a `Summary`.
 7. `format_summary` turns that into text, which is sent as the reply.
 
 If a step raises an unexpected error, `on_command_error` logs it and tells the user.
+
+## text_cleaning.py: messages to words
+
+**`clean_text`** removes code, spoilers, links, mentions, custom emoji and punctuation, and
+lowercases the rest. Apostrophes are deleted, not replaced by a space, so "don't" becomes
+"dont" and matches the filler list. Spoilers are removed so their words can't become keywords.
+
+**`tokenize`** keeps words of three or more letters that aren't in `STOP_WORDS`. That set
+combines scikit-learn's English list ("the", "and") with `CHAT_STOP_WORDS` ("lol", "yeah").
+
+**`stem`** cuts common endings so different forms of a word match:
+
+| Words | Stem |
+|-------|------|
+| hike, hikes, hiking | `hik` |
+| party, parties | `party` |
+| plan, planning | `plan` |
+| bring, need, class | unchanged |
+
+Stems can look odd, but users never see them.
+
+A full example:
+
+```text
+Hiking the <@12> ridge trails lol https://x.com ||secret||
+clean_text -> "hiking the ridge trails lol"
+tokenize   -> hiking, ridge, trails
+stem       -> hik, ridg, trail
+```
 
 ## summarizer.py: finding topics
 
@@ -63,73 +96,48 @@ If a step raises an unexpected error, `on_command_error` logs it and tells the u
 | `Topic` | `keywords`, the chosen `quote` (a `ChatMessage`), `message_count`, and `participants`, most active first |
 | `Summary` | The `topics`, largest first, plus message, participant and conversation counts |
 
-### The steps in `summarize()`
+### `summarize`
 
-**1. Sort and count.** Blank messages are dropped and the rest sorted by time, because the
-bot supplies them newest first. `split_conversations` starts a new conversation after more
-than 30 minutes of silence. That number only appears in the reply's header: topics are found
-across all messages, so one topic can span several conversations.
+The entry point. It drops blank messages, sorts the rest by time (the bot supplies them newest
+first), asks `_find_topics` for the topics, and adds the counts.
 
-**2. Clean (`clean_text`).** Removes code, spoilers, links, mentions, custom emoji and
-punctuation, and lowercases the rest. Apostrophes are deleted, not replaced by a space, so
-"don't" becomes "dont" and matches the filler list. Spoilers are removed here so their
-words can't become keywords.
+`split_conversations` starts a new conversation after more than 30 minutes of silence. That
+number only appears in the reply's header: topics are found across all messages, so one topic
+can span several conversations.
 
-**3. Split into words (`tokenize`).** Keeps words of three or more letters that aren't in
-`STOP_WORDS`. That set combines scikit-learn's English list ("the", "and") with
-`CHAT_STOP_WORDS` ("lol", "yeah").
+### `_find_topics`, step by step
 
-**4. Reduce to stems (`stem`).** Cuts common endings so different forms of a word match:
-
-| Words | Stem |
-|-------|------|
-| hike, hikes, hiking | `hik` |
-| party, parties | `party` |
-| plan, planning | `plan` |
-| bring, need, class | unchanged |
-
-Stems can look odd, but users never see them. The `forms` dictionary remembers how often each
-real word was used, and the most common form is displayed.
-
-From cleaning to stems, a full example:
-
-```text
-Hiking the <@12> ridge trails lol https://x.com ||secret||
-clean_text -> "hiking the ridge trails lol"
-tokenize   -> hiking, ridge, trails
-stem       -> hik, ridg, trail
-```
-
-**5. Weight the words (TF-IDF).** `TfidfVectorizer` turns each message into a row of numbers,
-one per word. A word scores high if it matters in that message but is uncommon overall.
+**1. Score the words (`_score_words`).** TF-IDF turns each message into a row of numbers, one
+per stem. A word scores high if it matters in that message but is uncommon overall.
 
 - `min_df=2` ignores words found in only one message, since they can't connect messages.
 - `sublinear_tf=True` stops a word repeated many times in one message from dominating.
-- The `analyzer` returns its input unchanged because the words are already split.
+- The `analyzer` only stems, because the words are already split.
 
-If no word appears in two messages, scikit-learn raises `ValueError`, and the function
-returns a summary without topics. Messages left with no scored words are ignored from here on,
-but still count in the header.
+If no word appears in two messages, scikit-learn raises `ValueError` and there are no topics.
+Messages without any scored word are left out from here on, but still count in the header.
 
-**6. Group into topics (NMF).** Non-negative matrix factorization looks for sets of words that
-tend to appear together. It produces two tables:
+**2. Group the messages (`_group_into_topics`).** Non-negative matrix factorization (NMF) looks
+for sets of words that tend to appear together. It produces two tables:
 
-- `weights`: how strongly each message belongs to each topic. Each message goes to its strongest.
-- `nmf.components_`: how strongly each word belongs to each topic. The top four become keywords.
+- `message_weights`: how strongly each message belongs to each topic. Each message goes to its
+  strongest.
+- `stem_weights`: how strongly each stem belongs to each topic. The top four become keywords.
 
 NMF must be told how many topics to find. The code guesses one per 8 usable messages, with at
 least 1 and at most 5. Groups with fewer than 3 messages are then dropped. A fixed
 `random_state` makes the same input always give the same result.
 
-**7. Pick a quote (`_textrank`).** TextRank applies the idea behind Google's PageRank to
+**3. Name the topic (`_most_used_forms`).** Keywords are found as stems, so each is shown as the
+real word people used most: "hiking", not "hik".
+
+**4. Pick a quote (`_pick_quote`).** `_textrank` applies the idea behind Google's PageRank to
 messages. Each message "votes" for messages with similar words, and votes from well-connected
 messages count for more. After 50 rounds, the highest score is the most typical message of the
 topic. Messages under six words have their score reduced, so "docker build" doesn't beat a
 full sentence.
 
-**8. Sort.** Topics are ordered by message count, largest first.
-
-## summarizer.py: formatting the reply
+## formatting.py: writing the reply
 
 `format_summary` writes a header and one block per topic. Discord rejects messages over 2000
 characters, so it stops before a block that wouldn't fit. The smallest topics are lost first.
@@ -140,7 +148,8 @@ People write the quotes and names, so they are made safe first:
   shortens to 180 characters. The order matters: cutting a spoiler in half would remove its
   closing `||` and reveal the text.
 - `escape_markdown` puts a backslash before characters such as `*` and `_`, so they show as
-  typed. Links and mentions are left alone, because escaping would break them.
+  typed. It also escapes `[`, so a quote can't hide a link's address behind other text. Plain
+  links and mentions are left alone, because escaping would break them.
 
 ## bot.py: the Discord side
 
@@ -184,7 +193,7 @@ one within the limit, the summary covers everything that was read.
 ### Privacy and safety rules
 
 - **The user's permissions are checked, not just the bot's.** The bot can often read more than
-  the person asking, so `can_read` requires both *View Channel* and *Read Message History*.
+  the person asking, so `user_can_read` requires both *View Channel* and *Read Message History*.
 - **Summaries of another channel are always private.** People in the current channel may not
   have access to the other one.
 - **Nothing pings.** `NO_PINGS` is set on the client and again when sending a summary.
@@ -192,7 +201,7 @@ one within the limit, the summary covers everything that was read.
 
 ### Staying responsive
 
-- `asyncio.to_thread` moves the number crunching off the event loop. Otherwise the bot would
+- `summarize_in_background` uses `asyncio.to_thread` to move the number crunching off the event loop. Otherwise the bot would
   freeze for everyone during a summary.
 - `SUMMARY_SLOTS` lets two summaries compute at once across all servers. Others wait.
 - `summary_cooldown` allows each person two summaries per 30 seconds in each server. One object
@@ -222,7 +231,9 @@ to see the effect of a change to the summarizer.
 
 | File | Covers |
 |------|--------|
-| [`tests/test_summarizer.py`](../tests/test_summarizer.py) | Cleaning, stems, topics in the sample chat, safe quotes, the length limit |
+| [`tests/test_summarizer.py`](../tests/test_summarizer.py) | Topics in the sample chat, conversation splitting, edge cases |
+| [`tests/test_text_cleaning.py`](../tests/test_text_cleaning.py) | Cleaning and stems |
+| [`tests/test_formatting.py`](../tests/test_formatting.py) | Safe quotes, links, names, the length limit |
 | [`tests/test_bot.py`](../tests/test_bot.py) | Fetching, permissions, private replies, `/catchup`, errors, startup settings |
 
 The bot tests use small fakes (`FakeChannel`, `fake_interaction`) in place of Discord, so they
@@ -242,8 +253,8 @@ These are values in the code, not environment settings.
 | `min_topic_messages` | `summarize` | 3 | Fewer, better supported topics |
 | `keywords_per_topic` | `summarize` | 4 | Longer topic titles |
 | `gap` | `summarize` | 30 min | Fewer conversations counted in the header |
-| Messages per topic | `len(useful) // 8` in `summarize` | 8 | Fewer, broader topics |
-| `limit` | `render_quote` | 180 | Longer quotes, so fewer topics may fit |
+| `MESSAGES_PER_TOPIC` | `summarizer.py` | 8 | Fewer, broader topics |
+| `QUOTE_LIMIT` | `formatting.py` | 180 | Longer quotes, so fewer topics may fit |
 | `MAX_FETCH` | `bot.py` | 2000 | Longer history, slower replies |
 | `SUMMARY_SLOTS` | `bot.py` | 2 | More summaries at once, more CPU use |
 | `summary_cooldown` | `bot.py` | 2 per 30 s | More requests per person |
@@ -261,7 +272,7 @@ These are values in the code, not environment settings.
 
 ## How to make common changes
 
-**Ignore another filler word.** Add it to `CHAT_STOP_WORDS`, in lowercase and without
+**Ignore another filler word.** Add it to `CHAT_STOP_WORDS` in `text_cleaning.py`, in lowercase and without
 apostrophes.
 
 **Add a command.** Copy the shape of `topics_command`: `guild_only`, `summary_cooldown`, then a

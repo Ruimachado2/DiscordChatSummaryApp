@@ -12,7 +12,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from summarizer import ChatMessage, format_summary, summarize
+from formatting import format_summary
+from summarizer import ChatMessage, summarize
 
 DEFAULT_SAMPLE = Path(__file__).parent / "samples" / "sample_chat.txt"
 

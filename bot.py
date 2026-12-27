@@ -5,13 +5,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from datetime import timedelta
+from datetime import datetime, timedelta
+from typing import cast
 
 import discord
 from discord import app_commands
 from dotenv import load_dotenv
 
-from summarizer import ChatMessage, format_summary, summarize
+from formatting import format_summary
+from summarizer import ChatMessage, Summary, summarize
 
 load_dotenv()
 log = logging.getLogger("summary-bot")
@@ -22,6 +24,7 @@ NO_PINGS = discord.AllowedMentions.none()  # quotes must never ping anyone
 
 
 def read_guild_id() -> int | None:
+    """Read the optional test server ID; exit with a clear message if it is invalid."""
     value = os.getenv("DISCORD_GUILD_ID", "").strip()
     if not value:
         return None
@@ -56,27 +59,48 @@ class SummaryBot(discord.Client):
 bot = SummaryBot()
 
 
+def user_can_read(interaction: discord.Interaction, channel: discord.TextChannel | None) -> bool:
+    """Check the user's own access: the bot can often read more than the person asking."""
+    if channel is None:
+        permissions = interaction.permissions  # the user's permissions in the current channel
+    else:
+        permissions = channel.permissions_for(interaction.user)  # type: ignore[arg-type]
+    return permissions.view_channel and permissions.read_message_history
+
+
 async def fetch_messages(
-    channel, *, limit: int, after=None, stop_at_author: int | None = None
+    channel: discord.abc.Messageable,
+    *,
+    limit: int,
+    after: datetime | None = None,
+    stop_at_author: int | None = None,
 ) -> list[ChatMessage]:
     """Read recent human messages from a channel, newest first.
 
-    With `stop_at_author`, only messages newer than that user's last one are returned.
+    With `stop_at_author` (a user ID), only messages newer than that user's last one are
+    returned.
     """
     messages = []
-    async for msg in channel.history(limit=limit, after=after, oldest_first=False):
-        if stop_at_author is not None and msg.author.id == stop_at_author:
+    async for message in channel.history(limit=limit, after=after, oldest_first=False):
+        if message.author.id == stop_at_author:
             break
-        if msg.author.bot or not msg.content:
+        if message.author.bot or not message.content:
             continue
         messages.append(
-            ChatMessage(msg.author.display_name, msg.content, msg.created_at, url=msg.jump_url)
+            ChatMessage(
+                author=message.author.display_name,
+                content=message.content,
+                timestamp=message.created_at,
+                url=message.jump_url,
+            )
         )
     return messages
 
 
-def can_read(permissions: discord.Permissions) -> bool:
-    return permissions.view_channel and permissions.read_message_history
+async def summarize_in_background(messages: list[ChatMessage]) -> Summary:
+    """Run the CPU-heavy work in a thread, so the bot can keep answering others."""
+    async with SUMMARY_SLOTS:
+        return await asyncio.to_thread(summarize, messages)
 
 
 async def reply_with_summary(
@@ -84,29 +108,31 @@ async def reply_with_summary(
     *,
     limit: int,
     scope: str,
-    after=None,
+    after: datetime | None = None,
     channel: discord.TextChannel | None = None,
     private: bool = False,
     since_last_message: bool = False,
 ) -> None:
-    """Summarize `channel` (default: the current one) and reply to the command."""
-    # Users may only summarize what they could read themselves.
-    if channel is None:
-        permissions = interaction.permissions
-    else:
-        permissions = channel.permissions_for(interaction.user)  # type: ignore[arg-type]
-    if not can_read(permissions):
+    """Summarize `channel` (default: the current one) and reply to the command.
+
+    `scope` describes the messages covered, for the title. `since_last_message` stops at
+    the user's own last message.
+    """
+    if not user_can_read(interaction, channel):
         await interaction.response.send_message(
             "You need permission to read that channel's history.", ephemeral=True
         )
         return
 
-    # Others here may not have access to the other channel, so keep that reply private.
-    if channel is not None and channel.id != interaction.channel_id:
-        private = True
+    # People here may not have access to the other channel, so keep that reply private.
+    is_other_channel = channel is not None and channel.id != interaction.channel_id
+    private = private or is_other_channel
 
+    # Discord wants an answer within 3 seconds; deferring shows "thinking..." meanwhile.
     await interaction.response.defer(thinking=True, ephemeral=private)
-    target = channel or interaction.channel
+
+    # The commands are server-only, where the current channel always holds messages.
+    target = cast(discord.abc.Messageable, channel or interaction.channel)
     try:
         messages = await fetch_messages(
             target,
@@ -128,11 +154,9 @@ async def reply_with_summary(
         )
         return
 
-    # The NLP work is CPU-bound; run it off the event loop so the bot stays responsive.
-    async with SUMMARY_SLOTS:
-        summary = await asyncio.to_thread(summarize, messages)
-    name = getattr(target, "name", None)
-    title = f"#{name} — {scope}" if name else scope
+    summary = await summarize_in_background(messages)
+    channel_name = getattr(target, "name", None)
+    title = f"#{channel_name} — {scope}" if channel_name else scope
     await interaction.followup.send(
         format_summary(summary, title),
         allowed_mentions=NO_PINGS,

@@ -21,11 +21,19 @@ CI runs the lint, format, type and test commands on every PR. Run them all befor
 
 ## Architecture
 
-- `summarizer.py`: all topic finding and formatting. Must not import `discord`.
+- `text_cleaning.py`: message text to plain words and stems.
+- `summarizer.py`: topic finding.
+- `formatting.py`: summary to Discord markdown, including escaping.
+- These three must not import `discord`.
 - `bot.py`: Discord client, slash commands, message fetching. Keep NLP out of it.
 - `demo.py`: runs the summarizer on a text file.
 
 `docs/CODE_GUIDE.md` explains the code in detail. Update it when behavior or defaults change.
+
+## Code style
+
+Write for a mid-level developer who doesn't know NLP: small functions named after what they
+do, full words over abbreviations, and comments that explain why, not what.
 
 ## Rules
 
