@@ -1,7 +1,17 @@
 from datetime import datetime, timedelta
 
+import pytest
+
 from demo import DEFAULT_SAMPLE, load_chat
-from summarizer import ChatMessage, clean_text, format_summary, split_conversations, summarize
+from summarizer import (
+    ChatMessage,
+    clean_text,
+    format_summary,
+    render_quote,
+    split_conversations,
+    stem,
+    summarize,
+)
 
 
 def msg(text, minute=0, author="alice"):
@@ -43,3 +53,45 @@ def test_format_summary_fits_discord_limit():
     assert text.startswith("**Topics in #general**")
     assert len(text) <= 2000
     assert len(format_summary(summary, "#general", limit=300)) <= 300
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        ("hike", "hikes", "hiking", "hiked"),
+        ("plan", "plans", "planning", "planned"),
+        ("deploy", "deploys", "deploying", "deployed"),
+        ("party", "parties"),
+        ("match", "matches"),
+        ("install", "installing"),
+    ],
+)
+def test_stem_groups_word_forms(words):
+    assert len({stem(w) for w in words}) == 1
+
+
+@pytest.mark.parametrize("word", ["bring", "class", "bus", "need", "red"])
+def test_stem_leaves_short_or_irregular_words(word):
+    assert stem(word) == word
+
+
+def test_word_forms_count_as_one_topic_and_show_a_real_word():
+    texts = ["hiking tomorrow", "that hike was long", "hiking boots", "we hiked far", "hiking club"]
+    summary = summarize([msg(t, i) for i, t in enumerate(texts)])
+    assert summary.topics[0].message_count == 5
+    assert summary.topics[0].keywords[0] == "hiking"
+
+
+def test_quote_hides_spoilers_even_when_truncated():
+    text = render_quote("the ending is ||" + "everyone dies " * 30 + "|| wow")
+    assert "dies" not in text
+    assert "[spoiler]" in text
+
+
+def test_spoilers_never_become_keywords():
+    assert "vader" not in clean_text("his father is ||Vader||")
+
+
+def test_quote_escapes_markdown_but_keeps_links_and_mentions():
+    text = render_quote("**hi** <@123> https://example.com/a_b_c")
+    assert text == r"\*\*hi\*\* <@123> https://example.com/a_b_c"

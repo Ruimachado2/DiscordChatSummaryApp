@@ -1,7 +1,7 @@
 """Topic summarization for chat messages using classic NLP (no LLM).
 
 Pipeline:
-    1. Clean each message (strip URLs, mentions, code, punctuation).
+    1. Clean each message (strip URLs, mentions, code, punctuation) and stem its words.
     2. Split the chat into conversations wherever there is a long silence.
     3. Turn messages into TF-IDF vectors (words that are frequent in a message
        but rare overall get high weight).
@@ -13,7 +13,7 @@ Pipeline:
 from __future__ import annotations
 
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -61,27 +61,61 @@ CHAT_STOP_WORDS = {
     "look", "looks", "anyone", "someone", "nice", "cool", "great", "bit",
 }
 # fmt: on
-STOP_WORDS = sorted(ENGLISH_STOP_WORDS | CHAT_STOP_WORDS)
+STOP_WORDS = ENGLISH_STOP_WORDS | CHAT_STOP_WORDS
 
 _CODE_BLOCK = re.compile(r"```.*?```", re.DOTALL)
 _INLINE_CODE = re.compile(r"`[^`]*`")
 _URL = re.compile(r"https?://\S+")
 # User/role/channel mentions and custom emoji, e.g. <@123>, <#456>, <:smile:789>
 _DISCORD_MARKUP = re.compile(r"<(?:@[!&]?|#|a?:\w+:)\d+>")
+_SPOILER = re.compile(r"\|\|.+?\|\|", re.DOTALL)
+_MARKDOWN = re.compile(r"([\\*_~`|])")
+_KEEP_INTACT = re.compile(r"(https?://\S+|<(?:@[!&]?|#|a?:\w+:)\d+>)")
 _NON_WORD = re.compile(r"[^\w\s]")
 # Words of 3+ letters (no digits/underscores).
-_TOKEN_PATTERN = r"(?u)\b[^\W\d_]{3,}\b"
+_TOKEN = re.compile(r"\b[^\W\d_]{3,}\b")
 
 
 def clean_text(text: str) -> str:
     """Lowercase and strip everything that isn't plain words."""
     text = _CODE_BLOCK.sub(" ", text)
+    text = _SPOILER.sub(" ", text)  # never leak spoilers through keywords
     text = _INLINE_CODE.sub(" ", text)
     text = _URL.sub(" ", text)
     text = _DISCORD_MARKUP.sub(" ", text)
     text = text.lower().replace("'", "").replace("’", "")
     text = _NON_WORD.sub(" ", text)
     return " ".join(text.split())
+
+
+def stem(word: str) -> str:
+    """Strip common English endings so "hike", "hikes" and "hiking" match.
+
+    Deliberately small: the result is only a grouping key and is never shown.
+    """
+    if word.endswith("ies") and len(word) > 4:
+        word = word[:-3] + "y"
+    elif word.endswith(("sses", "shes", "ches", "xes", "zes")):
+        word = word[:-2]
+    elif word.endswith("s") and not word.endswith(("ss", "us", "is")) and len(word) > 3:
+        word = word[:-1]
+
+    for suffix in ("ing", "ed"):
+        base = word[: -len(suffix)]
+        # The base needs 3+ letters and a vowel, which protects "bring" and "need".
+        if word.endswith(suffix) and len(base) >= 3 and re.search(r"[aeiouy]", base):
+            if base[-1] == base[-2] and base[-1] not in "lsz":
+                base = base[:-1]  # planning -> plan
+            word = base
+            break
+    if word.endswith("e") and len(word) > 3:
+        word = word[:-1]
+    return word
+
+
+def tokenize(text: str) -> list[str]:
+    """Split a message into meaningful words, without filler."""
+    return [w for w in _TOKEN.findall(clean_text(text)) if w not in STOP_WORDS]
 
 
 def split_conversations(
@@ -128,14 +162,21 @@ def summarize(
     if len(messages) < min_topic_messages:
         return summary
 
+    tokens = [tokenize(m.content) for m in messages]
+    stems = [[stem(word) for word in words] for words in tokens]
+    # Show each stem as the form people actually used most.
+    forms: dict[str, Counter[str]] = defaultdict(Counter)
+    for words, keys in zip(tokens, stems, strict=True):
+        for word, key in zip(words, keys, strict=True):
+            forms[key][word] += 1
+
     vectorizer = TfidfVectorizer(
-        stop_words=STOP_WORDS,
-        token_pattern=_TOKEN_PATTERN,
+        analyzer=lambda keys: keys,  # already tokenized
         min_df=2,  # a word must appear in at least 2 messages to count
         sublinear_tf=True,
     )
     try:
-        vectors = vectorizer.fit_transform(clean_text(m.content) for m in messages)
+        vectors = vectorizer.fit_transform(stems)
     except ValueError:  # no word appears twice: nothing to group on
         return summary
 
@@ -159,7 +200,7 @@ def summarize(
 
         component = nmf.components_[t]
         top_terms = component.argsort()[::-1][:keywords_per_topic]
-        keywords = [terms[i] for i in top_terms if component[i] > 0]
+        keywords = [forms[terms[i]].most_common(1)[0][0] for i in top_terms if component[i] > 0]
 
         # Prefer quotes that are long enough to be informative.
         scores = _textrank(vectors[members])
@@ -186,6 +227,25 @@ def _shorten(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
+def escape_markdown(text: str) -> str:
+    """Escape Discord formatting, leaving links and mentions intact."""
+    return "".join(
+        part if i % 2 else _MARKDOWN.sub(r"\\\1", part)
+        for i, part in enumerate(_KEEP_INTACT.split(text))
+    )
+
+
+def render_quote(text: str, limit: int = 180) -> str:
+    """Make a message safe to show on one quoted line.
+
+    Spoilers and code blocks are replaced, not cut: truncating a spoiler would drop its
+    closing bars and reveal it.
+    """
+    text = _CODE_BLOCK.sub(" [code] ", text)
+    text = _SPOILER.sub(" [spoiler] ", text)
+    return escape_markdown(_shorten(text, limit))
+
+
 def format_summary(summary: Summary, title: str, limit: int = 2000) -> str:
     """Render a summary as Discord markdown, kept under Discord's 2000-char limit."""
     header = (
@@ -198,14 +258,14 @@ def format_summary(summary: Summary, title: str, limit: int = 2000) -> str:
 
     text = header
     for i, topic in enumerate(summary.topics, start=1):
-        people = ", ".join(topic.participants[:3])
+        people = ", ".join(escape_markdown(name) for name in topic.participants[:3])
         if len(topic.participants) > 3:
             people += f" +{len(topic.participants) - 3}"
         keywords = " · ".join(topic.keywords)
-        quote = _shorten(topic.quote.content, 180)
+        quote = render_quote(topic.quote.content)
         block = (
             f"\n**{i}. {keywords}**  ({topic.message_count} msgs · {people})\n"
-            f"> {quote} — *{topic.quote.author}*\n"
+            f"> {quote} — *{escape_markdown(topic.quote.author)}*\n"
         )
         if len(text) + len(block) > limit:
             break
