@@ -14,10 +14,10 @@ READER = discord.Permissions(view_channel=True, read_message_history=True)
 START = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 
 
-def discord_msg(content, minute=0, author="alice", is_bot=False):
+def discord_msg(content, minute=0, author="alice", is_bot=False, author_id=1):
     return SimpleNamespace(
         content=content,
-        author=SimpleNamespace(bot=is_bot, display_name=author),
+        author=SimpleNamespace(bot=is_bot, display_name=author, id=author_id),
         created_at=START + timedelta(minutes=minute),
         jump_url="https://discord.com/channels/1/2/3",
     )
@@ -135,3 +135,57 @@ def test_unexpected_error_after_defer_uses_followup():
     text = interaction.followup.send.await_args.args[0]
     assert "went wrong" in text
     assert "boom" not in text
+
+
+def test_catchup_reads_only_what_is_newer_than_the_users_last_message():
+    channel = FakeChannel(  # newest first, like Discord
+        [
+            discord_msg("newest"),
+            discord_msg("newer"),
+            discord_msg("mine", author_id=7),
+            discord_msg("old"),
+        ]
+    )
+    messages = asyncio.run(bot.fetch_messages(channel, limit=50, stop_at_author=7))
+    assert [m.content for m in messages] == ["newest", "newer"]
+
+
+def test_catchup_replies_privately():
+    interaction = fake_interaction(FakeChannel([discord_msg("hello")]))
+    asyncio.run(bot.catchup_command.callback(interaction))
+    call = interaction.followup.send.await_args
+    assert call.kwargs["ephemeral"] is True
+    assert "since your last message" in call.args[0]
+
+
+def test_catchup_with_nothing_new():
+    interaction = fake_interaction(FakeChannel([discord_msg("mine", author_id=7)]))
+    asyncio.run(bot.catchup_command.callback(interaction))
+    assert "all caught up" in interaction.followup.send.await_args.args[0]
+
+
+@pytest.mark.parametrize(("value", "expected"), [("", None), (" 123 ", 123)])
+def test_guild_id_is_optional(monkeypatch, value, expected):
+    monkeypatch.setenv("DISCORD_GUILD_ID", value)
+    assert bot.read_guild_id() == expected
+
+
+def test_invalid_guild_id_is_explained(monkeypatch):
+    monkeypatch.setenv("DISCORD_GUILD_ID", "my-server")
+    with pytest.raises(SystemExit, match="DISCORD_GUILD_ID"):
+        bot.read_guild_id()
+
+
+@pytest.mark.parametrize(
+    ("error", "hint"),
+    [
+        (discord.LoginFailure("bad"), "DISCORD_TOKEN"),
+        (discord.PrivilegedIntentsRequired(None), "Message Content Intent"),
+    ],
+)
+def test_startup_errors_are_explained(monkeypatch, error, hint):
+    monkeypatch.setenv("DISCORD_TOKEN", "test-token")
+    monkeypatch.setenv("DISCORD_GUILD_ID", "")
+    monkeypatch.setattr(bot.bot, "run", Mock(side_effect=error))
+    with pytest.raises(SystemExit, match=hint):
+        bot.main()

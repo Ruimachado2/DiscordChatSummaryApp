@@ -41,8 +41,9 @@ handles English filler words and word endings.
 |---------|-------------|
 | `/summary [hours]` | Topics from the last N hours (default 6, max 168) |
 | `/topics [messages]` | Topics from the last N messages (default 300, max 2000) |
+| `/catchup` | What you missed since your own last message here (up to 2000 messages). Only you see it |
 
-Both also take:
+`/summary` and `/topics` also take:
 
 - `channel`: summarize another text channel. You must be able to read it yourself, and the reply is only visible to you.
 - `private`: only show the reply to you.
