@@ -117,4 +117,5 @@ python -m pytest -n auto
 | [demo.py](demo.py) | Run the summarizer on a text file |
 | [tests/](tests/) | pytest tests |
 | [pyproject.toml](pyproject.toml) | Ruff, mypy and pytest settings |
+| [docs/CODE_GUIDE.md](docs/CODE_GUIDE.md) | Detailed explanation of the code |
 | [CLAUDE.md](CLAUDE.md) | Project guide for Claude Code |
