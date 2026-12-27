@@ -118,7 +118,9 @@ python -m pytest -n auto
 
 | File | Purpose |
 |------|---------|
-| [summarizer.py](summarizer.py) | Topic finding and formatting, no Discord code |
+| [text_cleaning.py](text_cleaning.py) | Turns messages into plain, comparable words |
+| [summarizer.py](summarizer.py) | Finds the topics, no Discord code |
+| [formatting.py](formatting.py) | Turns a summary into a safe Discord message |
 | [bot.py](bot.py) | Discord client and slash commands |
 | [demo.py](demo.py) | Run the summarizer on a text file |
 | [tests/](tests/) | pytest tests |

@@ -20,11 +20,11 @@ pythonpath = ["."]
 addopts = "-ra"
 
 [tool.mypy]
-files = ["bot.py", "demo.py", "summarizer.py"]
+files = ["bot.py", "demo.py", "formatting.py", "summarizer.py", "text_cleaning.py"]
 python_version = "3.12"
 check_untyped_defs = true
 warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
-module = ["sklearn.*"]
+module = ["scipy.*", "sklearn.*"]
 ignore_missing_imports = true
