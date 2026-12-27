@@ -95,3 +95,12 @@ def test_spoilers_never_become_keywords():
 def test_quote_escapes_markdown_but_keeps_links_and_mentions():
     text = render_quote("**hi** <@123> https://example.com/a_b_c")
     assert text == r"\*\*hi\*\* <@123> https://example.com/a_b_c"
+
+
+def test_format_links_to_the_quoted_message():
+    messages = [msg("docker build broke", i) for i in range(4)]
+    for m in messages:
+        m.url = "https://discord.com/channels/1/2/3"
+    assert "([jump](https://discord.com/channels/1/2/3))" in format_summary(
+        summarize(messages), "#general"
+    )

@@ -37,12 +37,18 @@ handles English filler words and word endings.
 
 ## Commands
 
-| Command                | Description                                     |
-|------------------------|-------------------------------------------------|
-| `/summary [hours]`     | Topics from the last N hours (default 6, max 168) |
-| `/topics [messages]`   | Topics from the last N messages (default 300, max 2000) |
+| Command | Description |
+|---------|-------------|
+| `/summary [hours]` | Topics from the last N hours (default 6, max 168) |
+| `/topics [messages]` | Topics from the last N messages (default 300, max 2000) |
 
-Bot messages are ignored, and quotes never ping anyone.
+Both also take:
+
+- `channel`: summarize another text channel. You must be able to read it yourself, and the reply is only visible to you.
+- `private`: only show the reply to you.
+
+Each quote links to the original message. Bot messages are ignored, quotes never ping
+anyone, and each person can ask for two summaries per 30 seconds.
 
 ## Setup
 
