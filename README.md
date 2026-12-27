@@ -25,11 +25,17 @@ Topics in #general — last 6h
 
 No AI model writes the summary. The bot uses older, statistical NLP methods (see [summarizer.py](summarizer.py)):
 
-1. **Clean**: strip URLs, mentions, emoji, code blocks, punctuation and filler words ("lol", "yeah", "the"). Word forms such as "hike" and "hiking" count as one word, and spoilers are never shown.
-2. **Split into conversations** wherever the chat goes quiet for 30+ minutes.
+1. **Clean**: strip URLs, mentions, emoji, code, spoilers, punctuation and filler words ("lol", "yeah", "the").
+2. **Match word forms**: "hike", "hikes" and "hiking" count as one word.
 3. **Weight words (TF-IDF)**: words used a lot in a message but rarely overall score highest.
 4. **Group into topics (NMF)**: finds sets of words that tend to appear together, and assigns each message to its strongest topic.
 5. **Pick a quote (TextRank)**: chooses the one real message most similar to the rest of its topic.
+
+Topics are found across all the messages read, so one topic can span several conversations.
+The conversation count in the header is separate: a new conversation starts after more than
+30 minutes of silence.
+
+The [code guide](docs/CODE_GUIDE.md) explains each step in detail.
 
 **Limits:** it can name topics and quote messages, but it can't write new sentences.
 It works best on busy channels where people stay on a subject. It currently only
