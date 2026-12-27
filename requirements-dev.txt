@@ -1,0 +1,6 @@
+-r requirements.txt
+mypy>=1.11
+pre-commit>=3.7
+pytest>=8.0
+pytest-xdist>=3.6
+ruff>=0.6

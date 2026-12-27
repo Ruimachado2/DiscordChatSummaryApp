@@ -7,6 +7,7 @@ Lines starting with # are ignored.
 
 from __future__ import annotations
 
+import io
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -29,7 +30,8 @@ def load_chat(path: Path) -> list[ChatMessage]:
 def main() -> None:
     path = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_SAMPLE
     summary = summarize(load_chat(path))
-    sys.stdout.reconfigure(encoding="utf-8")
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles may default to cp1252
     print(format_summary(summary, path.name))
 
 
