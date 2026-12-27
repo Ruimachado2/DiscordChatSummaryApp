@@ -25,6 +25,8 @@ CI runs the lint, format, type and test commands on every PR. Run them all befor
 - `bot.py`: Discord client, slash commands, message fetching. Keep NLP out of it.
 - `demo.py`: runs the summarizer on a text file.
 
+`docs/CODE_GUIDE.md` explains the code in detail. Update it when behavior or defaults change.
+
 ## Rules
 
 - Quotes come from users: always send with `AllowedMentions.none()`, so nothing pings.
