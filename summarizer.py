@@ -27,6 +27,7 @@ class ChatMessage:
     author: str
     content: str
     timestamp: datetime
+    url: str | None = None  # link back to the original message
 
 
 @dataclass
@@ -263,9 +264,10 @@ def format_summary(summary: Summary, title: str, limit: int = 2000) -> str:
             people += f" +{len(topic.participants) - 3}"
         keywords = " · ".join(topic.keywords)
         quote = render_quote(topic.quote.content)
+        link = f" ([jump]({topic.quote.url}))" if topic.quote.url else ""
         block = (
             f"\n**{i}. {keywords}**  ({topic.message_count} msgs · {people})\n"
-            f"> {quote} — *{escape_markdown(topic.quote.author)}*\n"
+            f"> {quote} — *{escape_markdown(topic.quote.author)}*{link}\n"
         )
         if len(text) + len(block) > limit:
             break

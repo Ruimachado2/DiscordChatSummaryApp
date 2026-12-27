@@ -28,6 +28,8 @@ CI runs the lint, format, type and test commands on every PR. Run them all befor
 ## Rules
 
 - Quotes come from users: always send with `AllowedMentions.none()`, so nothing pings.
+- Never show a user messages they could not read themselves: check their permissions, and reply
+  privately when summarizing another channel.
 - Replies must stay within Discord's 2000-character limit.
 - `summarize()` is CPU-bound: call it through `asyncio.to_thread`, never on the event loop.
 - Results must be deterministic (fixed `random_state`).
