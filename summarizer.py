@@ -46,6 +46,7 @@ class Summary:
 
 
 # Filler words that are common in chat but say nothing about the topic.
+# fmt: off
 CHAT_STOP_WORDS = {
     "lol", "lmao", "haha", "hahaha", "yeah", "yea", "yes", "yep", "nah", "nope",
     "okay", "ok", "oh", "ah", "hmm", "omg", "wow", "thanks", "thank", "thx",
@@ -59,6 +60,7 @@ CHAT_STOP_WORDS = {
     "let", "say", "said", "use", "used", "time", "today", "now", "still",
     "look", "looks", "anyone", "someone", "nice", "cool", "great", "bit",
 }
+# fmt: on
 STOP_WORDS = sorted(ENGLISH_STOP_WORDS | CHAT_STOP_WORDS)
 
 _CODE_BLOCK = re.compile(r"```.*?```", re.DOTALL)

@@ -1,5 +1,7 @@
 # Discord Chat Summary Bot
 
+[![CI](https://github.com/Ruimachado2/DiscordChatSummaryApp/actions/workflows/ci.yml/badge.svg)](https://github.com/Ruimachado2/DiscordChatSummaryApp/actions/workflows/ci.yml)
+
 A Python Discord bot that reads a channel's recent messages and summarizes the
 **topics of conversation**, without using an LLM.
 
@@ -82,10 +84,21 @@ test server's ID so slash commands appear instantly. Then:
 python bot.py
 ```
 
-## Tests
+## Development
 
 ```powershell
-python -m pytest
+pip install -r requirements-dev.txt
+pre-commit install
+```
+
+`pre-commit install` is optional: it lints and formats files on each commit. The checks
+CI runs on every pull request:
+
+```powershell
+python -m ruff check .
+python -m ruff format --check .
+python -m mypy
+python -m pytest -n auto
 ```
 
 ## Project layout
@@ -96,3 +109,5 @@ python -m pytest
 | [bot.py](bot.py) | Discord client and slash commands |
 | [demo.py](demo.py) | Run the summarizer on a text file |
 | [tests/](tests/) | pytest tests |
+| [pyproject.toml](pyproject.toml) | Ruff, mypy and pytest settings |
+| [CLAUDE.md](CLAUDE.md) | Project guide for Claude Code |
